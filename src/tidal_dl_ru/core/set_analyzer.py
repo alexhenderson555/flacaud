@@ -61,6 +61,15 @@ async def _run_yt_dlp_download(job_id: str, download_fn) -> Optional[Exception]:
 # change; if that happens, walk it back down rather than push further.
 SHAZAM_CONCURRENCY = 20
 
+# ShazamAPI's requests.post() call has no timeout anywhere in the package (checked
+# the installed source directly) -- if Shazam's servers ever stall on one request
+# instead of erroring, that call blocks forever with nothing to catch or log, and
+# since batches are recognized via asyncio.gather(), the whole batch (and the rest
+# of the scan behind it) hangs permanently. asyncio.wait_for can't kill the
+# underlying blocked thread (Python threads aren't killable), but it lets the scan
+# move on and treat that one segment as unmatched instead of hanging the job.
+SHAZAM_SEGMENT_TIMEOUT_SEC = 25
+
 # Kept as thin aliases so the rest of this module (and any external callers) don't
 # need to change; the real implementation lives in set_track_match so the
 # description-tracklist parser can share it.
@@ -352,6 +361,16 @@ async def analyze_set_task(
                 logger.debug("set_analyzer: Shazam recognition failed for segment", exc_info=True)
             return None, None, None
 
+        async def _shazam_segment_safe(start_sec):
+            try:
+                return await asyncio.wait_for(
+                    asyncio.to_thread(_shazam_segment, start_sec),
+                    timeout=SHAZAM_SEGMENT_TIMEOUT_SEC,
+                )
+            except asyncio.TimeoutError:
+                logger.debug("set_analyzer: shazam segment timed out at %.1fs", start_sec)
+                return None, None, None
+
         def _format_timestamp(seconds: float) -> str:
             s = int(seconds)
             return f"{s // 60}:{s % 60:02d}"
@@ -367,7 +386,7 @@ async def analyze_set_task(
                     if hi - lo <= 12:
                         break
                     mid = lo + (hi - lo) / 2
-                    current_track, _, _ = await asyncio.to_thread(_shazam_segment, mid)
+                    current_track, _, _ = await _shazam_segment_safe(mid)
                     if current_track == target_key:
                         hi = mid
                     else:
@@ -407,7 +426,7 @@ async def analyze_set_task(
 
             batch = list(range(batch_start, min(batch_start + SHAZAM_CONCURRENCY, total_segments)))
             detections = await asyncio.gather(
-                *[asyncio.to_thread(_shazam_segment, j * interval) for j in batch]
+                *[_shazam_segment_safe(j * interval) for j in batch]
             )
 
             for j, (current_track, current_artist, current_title) in zip(batch, detections):
