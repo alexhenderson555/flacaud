@@ -68,7 +68,18 @@ SHAZAM_CONCURRENCY = 20
 # of the scan behind it) hangs permanently. asyncio.wait_for can't kill the
 # underlying blocked thread (Python threads aren't killable), but it lets the scan
 # move on and treat that one segment as unmatched instead of hanging the job.
-SHAZAM_SEGMENT_TIMEOUT_SEC = 25
+#
+# Measured live at SHAZAM_CONCURRENCY=20 against this server's outbound IP:
+# a single isolated request completes in <1s, but with 20 in flight at once
+# Shazam throttles each one out to ~65-70s (almost certainly anti-abuse
+# throttling per the SHAZAM_CONCURRENCY comment above, not local CPU/network
+# contention -- ffmpeg extraction alongside it stayed under 2s the whole
+# time). An earlier 25s value here made every single segment time out under
+# real concurrency, turning "the scan is slow" into "the scan finds nothing"
+# -- worse than no timeout at all for the common case. 90s clears the
+# observed worst case with real margin while still bounding the pathological
+# full-hang case this guards against.
+SHAZAM_SEGMENT_TIMEOUT_SEC = 90
 
 # Kept as thin aliases so the rest of this module (and any external callers) don't
 # need to change; the real implementation lives in set_track_match so the
