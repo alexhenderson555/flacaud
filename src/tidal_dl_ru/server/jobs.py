@@ -148,6 +148,45 @@ def update_analysis(
     save(status)
 
 
+def _analyze_active_key(owner_id: int) -> str:
+    return f"tidaldl:analyze_active:{owner_id}"
+
+
+def claim_analyze_slot(owner_id: int, job_id: str, *, ttl: int = 3600) -> Optional[str]:
+    """Claim the single-active-analyze_set-job slot for this owner so a
+    double-click / page-reload retry can't spawn a second concurrent scan of
+    the same (or a different) set competing for this VPS's already-scarce
+    Shazam-request bandwidth (see set_analyzer.py's SHAZAM_CONCURRENCY note).
+
+    Returns None once claimed. Returns the already-active job_id if one is
+    still running/queued for this owner -- the caller should hand that back
+    to the client instead of creating a duplicate.
+    """
+    r = _client()
+    key = _analyze_active_key(owner_id)
+    if r.set(key, job_id, nx=True, ex=ttl):
+        return None
+    existing_id = r.get(key)
+    if not existing_id:
+        return None
+    existing = load(existing_id)
+    if existing is None or existing.status in ("done", "failed", "cancelled"):
+        # Stale slot (e.g. the owning process crashed before releasing it) --
+        # release and claim fresh rather than blocking forever on a dead job.
+        r.set(key, job_id, ex=ttl)
+        return None
+    return existing_id
+
+
+def release_analyze_slot(owner_id: Optional[int], job_id: str) -> None:
+    if owner_id is None:
+        return
+    r = _client()
+    key = _analyze_active_key(owner_id)
+    if r.get(key) == job_id:
+        r.delete(key)
+
+
 def mark_running(job_id: str, total_tracks: int, titles: list[str]) -> None:
     status = load(job_id)
     if status is None:
@@ -189,6 +228,8 @@ def mark_done(job_id: str) -> None:
         else "done"
     )
     save(status)
+    if status.job_type == "analyze_set":
+        release_analyze_slot(status.owner_id, job_id)
 
 
 def mark_failed(job_id: str, error: str) -> None:
@@ -202,6 +243,8 @@ def mark_failed(job_id: str, error: str) -> None:
         status.analysis.phase = "failed"
         status.analysis.label = error
     save(status)
+    if status.job_type == "analyze_set":
+        release_analyze_slot(status.owner_id, job_id)
 
 
 def is_cancelled(job_id: str) -> bool:
@@ -230,6 +273,8 @@ def mark_cancelled(job_id: str, reason: str = "Cancelled by user") -> bool:
     else:
         status.tracks = [TrackProgress(title=reason, status="failed", error=reason)]
     save(status)
+    if status.job_type == "analyze_set":
+        release_analyze_slot(status.owner_id, job_id)
     return True
 
 

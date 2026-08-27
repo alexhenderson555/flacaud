@@ -49,6 +49,17 @@ async def create_job(
         except OutboundUrlError as e:
             raise HTTPException(status_code=400, detail=f"Invalid set URL: {e}")
         job_id = job_state.new_job_id()
+        # Guard against a double-click / page-reload retry spawning a second
+        # concurrent scan: only one analyze_set job per user at a time. Two
+        # such jobs (even for different URLs) split this VPS's already-scarce
+        # Shazam-request bandwidth, which previously undercounted tracks in
+        # both (see SHAZAM_CONCURRENCY note in set_analyzer.py).
+        assert current_user.id is not None
+        existing_job_id = job_state.claim_analyze_slot(current_user.id, job_id)
+        if existing_job_id is not None:
+            existing_status = job_state.load(existing_job_id)
+            if existing_status is not None:
+                return existing_status
         job_state.create(job_id, provider="youtube", job_type="analyze_set", owner_id=current_user.id)
         arq_pool = getattr(request.app.state, "arq", None)
         if arq_pool is None:
