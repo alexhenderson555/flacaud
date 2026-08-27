@@ -59,7 +59,13 @@ async def _run_yt_dlp_download(job_id: str, download_fn) -> Optional[Exception]:
 # deliberately NOT pushed to some arbitrary "max" for that reason. Watch for a
 # spike in recognizeSong() failures (_RATE_LIMIT_RETRIES exhausted) after this
 # change; if that happens, walk it back down rather than push further.
-SHAZAM_CONCURRENCY = 20
+#
+# That spike happened: measured live, 20-in-flight gets throttled by Shazam to
+# ~65-70s per request (vs <1s isolated) -- see SHAZAM_SEGMENT_TIMEOUT_SEC below.
+# Confirmation requires two CONSECUTIVE matching segments, so even occasional
+# throttled-past-timeout segments silently break real tracks' detection chains
+# and undercount the tracklist. Walked back down to 10 per the note above.
+SHAZAM_CONCURRENCY = 10
 
 # ShazamAPI's requests.post() call has no timeout anywhere in the package (checked
 # the installed source directly) -- if Shazam's servers ever stall on one request
