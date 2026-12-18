@@ -1,6 +1,6 @@
-# FlacAud (tidal-dl-ru)
+# FlacAud
 
-Production: **https://flacaud.ru**
+> Maintenance is paused. This repository is preserved for reference. No hosted service is currently supported.
 
 Lossless Tidal streaming, FLAC downloads, library sync from 8 platforms, set analyzer, DJ tools, AI playlists, free artist portraits (Wikipedia / Deezer / iTunes).
 
@@ -43,21 +43,6 @@ cd frontend && npm run e2e
 
 **Snapshot (2026-07-02):** pytest **372** passed · vitest **282** passed · Playwright ~62 specs (run `npm run e2e` for current pass/fail; see docs/PROJECT_SCORE.md).
 
-## Production deploy
-
-From repo root (Windows):
-
-```powershell
-$env:TIDAL_SSH_PASSWORD = "..."
-# tar (default) or registry if DOCKERHUB_* set:
-# $env:DEPLOY_MODE = "tar"
-python scripts/deploy_tidal.py
-```
-
-Deploy builds frontend, ships `app.tar.gz`, rebuilds Docker on **46.17.102.157**, restarts caddy/api. Smoke: `https://flacaud.ru/healthz`.
-
-After deploy: **Ctrl+Shift+R** in the browser. See [docs/DEPLOY.md](./docs/DEPLOY.md) for tar vs registry, Cloudflare, rollback.
-
 ## Required production env
 
 See `.env.example`. Critical:
@@ -81,7 +66,3 @@ Optional: `SENTRY_DSN`, `RESEND_API_KEY`, YooKassa keys, `GEMINI_API_KEY` (bio /
 | [ops/SERVERS.md](./ops/SERVERS.md) | Hosts, DNS, Cloudflare, logs |
 
 **HTML/PDF (full service doc):** `cd frontend && node ../docs/build_service_docs.mjs` → `docs/FlacAud-Service-Documentation.{html,pdf}`
-
-## Repository
-
-https://github.com/alexhenderson555/flacaud
